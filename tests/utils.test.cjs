@@ -6,7 +6,8 @@ const vm = require("node:vm");
 
 const ctx = vm.createContext({});
 vm.runInContext(fs.readFileSync(`${__dirname}/../Utils.js`, "utf8"), ctx);
-const { parseChargeTypes, isAcceptedValue, describe, shouldNotify, moveRowFocus, hoverClaimsFocus, healthText, ceilingText } = ctx;
+const { parseChargeTypes, isAcceptedValue, describe, shouldNotify, moveFocus, hoverClaimsFocus, ceilingText } = ctx;
+const asFocus = (r) => ({ focusRow: r.focusRow, profileIndex: r.profileIndex });
 
 // Exactly what bin/charge-types prints for `list`, and the word
 // the panel's own wrapper supplies when the helper is missing.
@@ -223,90 +224,69 @@ test("the panel builds the CHARGE PROFILE section the spec describes", () => {
   assert.ok(!/Toggle \{/.test(panel), "the old Toggle is gone");
 });
 
-// moveRowFocus: the panel's row cursor over the ordered rows below the stats
-// (charge row first, profile row second). -1 is the unarmed cursor.
-test("moveRowFocus from the unarmed cursor lands on an available row", () => {
-  assert.equal(moveRowFocus(-1, 1, [true, true]), 0, "down lands on the first available row");
-  assert.equal(moveRowFocus(-1, 1, [false, true]), 1, "skipping the unavailable one");
-  assert.equal(moveRowFocus(-1, -1, [true, true]), 1, "up lands on the last available row");
-  assert.equal(moveRowFocus(-1, -1, [true, false]), 0);
+// moveFocus: the panel's focusRow cursor over the available rows in display
+// order: limit, topup, profile, charge. "" is the unarmed cursor.
+const FOUR_ROWS = ["limit", "topup", "profile", "charge"];
+
+test("moveFocus from unarmed lands on the first available row in the move direction", () => {
+  assert.deepEqual(asFocus(moveFocus("", 0, 0, 1, FOUR_ROWS, 3)), { focusRow: "limit", profileIndex: 0 }, "down lands on the first row");
+  assert.deepEqual(asFocus(moveFocus("", 0, 0, -1, FOUR_ROWS, 3)), { focusRow: "charge", profileIndex: 0 }, "up lands on the last row");
+  assert.deepEqual(asFocus(moveFocus("", 0, 0, 1, ["profile", "charge"], 3)), { focusRow: "profile", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("", 0, 0, -1, ["profile", "charge"], 3)), { focusRow: "charge", profileIndex: 0 });
 });
 
-test("moveRowFocus stays unarmed when nothing is available", () => {
-  assert.equal(moveRowFocus(-1, 1, [false, false]), -1);
-  assert.equal(moveRowFocus(-1, -1, [false, false]), -1);
+test("moveFocus treats an unavailable focusRow as unarmed", () => {
+  assert.deepEqual(asFocus(moveFocus("limit", 0, 0, 1, ["profile", "charge"], 3)), { focusRow: "profile", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("topup", 0, 0, -1, ["limit", "profile"], 3)), { focusRow: "profile", profileIndex: 0 });
 });
 
-test("moveRowFocus walks between the available rows", () => {
-  assert.equal(moveRowFocus(0, 1, [true, true]), 1, "down moves to the charge row");
-  assert.equal(moveRowFocus(1, -1, [true, true]), 0, "up returns to the profile row");
+test("moveFocus stays unarmed when no rows are available", () => {
+  assert.deepEqual(asFocus(moveFocus("", 0, 0, 1, [], 3)), { focusRow: "", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("", 0, 0, -1, [], 3)), { focusRow: "", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("", 0, 1, 0, [], 3)), { focusRow: "", profileIndex: 0 });
 });
 
-test("moveRowFocus clamps at both ends rather than wrapping", () => {
-  assert.equal(moveRowFocus(1, 1, [true, true]), 1, "past the bottom stays put");
-  assert.equal(moveRowFocus(0, -1, [true, true]), 0, "past the top stays put");
+test("moveFocus walks the available rows without wrapping", () => {
+  assert.deepEqual(asFocus(moveFocus("limit", 0, 0, 1, FOUR_ROWS, 3)), { focusRow: "topup", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("topup", 0, 0, 1, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("profile", 0, 0, 1, FOUR_ROWS, 3)), { focusRow: "charge", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("charge", 0, 0, 1, FOUR_ROWS, 3)), { focusRow: "charge", profileIndex: 0 }, "past the bottom stays put");
+  assert.deepEqual(asFocus(moveFocus("limit", 0, 0, -1, FOUR_ROWS, 3)), { focusRow: "limit", profileIndex: 0 }, "past the top stays put");
 });
 
-test("moveRowFocus skips rows that became unavailable", () => {
-  assert.equal(moveRowFocus(0, 1, [true, false]), 0, "no available row below, so it stays");
-  assert.equal(moveRowFocus(1, -1, [false, true]), 1, "no available row above, so it stays");
-  assert.equal(moveRowFocus(0, 1, [false, true]), 1, "the row under the cursor dropped out, the walk continues");
+test("moveFocus skips rows that are not available", () => {
+  assert.deepEqual(asFocus(moveFocus("limit", 0, 0, 1, ["limit", "profile", "charge"], 3)), { focusRow: "profile", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("profile", 0, 0, -1, ["limit", "profile", "charge"], 3)), { focusRow: "limit", profileIndex: 0 });
 });
 
-test("moveRowFocus ignores a zero delta", () => {
-  assert.equal(moveRowFocus(0, 0, [true, true]), 0);
-  assert.equal(moveRowFocus(-1, 0, [true, true]), -1);
+test("moveFocus changes only the profile index on horizontal moves", () => {
+  assert.deepEqual(asFocus(moveFocus("profile", 1, 1, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 2 });
+  assert.deepEqual(asFocus(moveFocus("profile", 1, -1, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 0 });
+  assert.deepEqual(asFocus(moveFocus("profile", 2, 1, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 2 }, "no wrap");
+  assert.deepEqual(asFocus(moveFocus("profile", 0, -1, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 0 }, "no wrap");
+  assert.deepEqual(asFocus(moveFocus("limit", 1, 1, 0, FOUR_ROWS, 3)), { focusRow: "limit", profileIndex: 1 }, "stays on the row");
+  assert.deepEqual(asFocus(moveFocus("charge", 1, -1, 0, FOUR_ROWS, 3)), { focusRow: "charge", profileIndex: 1 });
+});
+
+test("moveFocus arms the profile row on a horizontal move from unarmed", () => {
+  assert.deepEqual(asFocus(moveFocus("", 0, 1, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 1 });
+  assert.deepEqual(asFocus(moveFocus("", 2, -1, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 1 });
+  assert.deepEqual(asFocus(moveFocus("", 0, 1, 0, ["limit", "charge"], 3)), { focusRow: "limit", profileIndex: 0 });
+});
+
+test("moveFocus clamps an out-of-range profile index", () => {
+  assert.deepEqual(asFocus(moveFocus("profile", 9, 0, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 2 });
+  assert.deepEqual(asFocus(moveFocus("profile", -4, 0, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 0 });
+});
+
+test("moveFocus ignores a zero move", () => {
+  assert.deepEqual(asFocus(moveFocus("profile", 1, 0, 0, FOUR_ROWS, 3)), { focusRow: "profile", profileIndex: 1 });
+  assert.deepEqual(asFocus(moveFocus("", 1, 0, 0, FOUR_ROWS, 3)), { focusRow: "", profileIndex: 1 });
 });
 
 test("hoverClaimsFocus follows whether the row could be activated", () => {
   assert.equal(hoverClaimsFocus(true), true);
   assert.equal(hoverClaimsFocus(false), false);
-});
-
-// healthText: the text for the Battery health row, from ordered pairs of
-// `energy_full` / `energy_full_design` values. String literals only - no /sys
-// access, so it runs on any machine.
-test("healthText renders remaining capacity as a one-decimal percentage", () => {
-  assert.equal(healthText("44650000 56000000\n"), "79.7%");
-});
-
-test("healthText uses the first battery with a valid health pair", () => {
-  assert.equal(
-    healthText("banana 56000000\n44650000 0\n44650000 56000000\n56000000 56000000\n"),
-    "79.7%"
-  );
-});
-
-test("healthText handles output without a trailing newline", () => {
-  assert.equal(healthText("10000000 10000000"), "100.0%");
-});
-
-test("healthText renders full > design as the computed value, not an error", () => {
-  // A battery replaced with a bigger one reports more than its design figure.
-  assert.equal(healthText("60000000 56000000"), "107.1%");
-});
-
-test("healthText is a dash when one of the two files is missing", () => {
-  assert.equal(healthText("44650000"), "—");
-});
-
-test("healthText is a dash when nothing was read", () => {
-  // Both files unreadable: stderr is discarded, stdout is empty.
-  assert.equal(healthText(""), "—");
-  assert.equal(healthText(null), "—");
-  assert.equal(healthText(undefined), "—");
-});
-
-test("healthText is a dash for non-numeric output", () => {
-  assert.equal(healthText("banana 56000000"), "—");
-});
-
-test("healthText is a dash when the design capacity is zero", () => {
-  assert.equal(healthText("100 0"), "—");
-});
-
-test("healthText is a dash for more than two tokens", () => {
-  assert.equal(healthText("100 200 300"), "—");
 });
 
 // ceilingText: the "Charge limit" row's value. A real upstream threshold wins;

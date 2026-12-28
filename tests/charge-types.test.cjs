@@ -441,6 +441,29 @@ test("the helper, install.sh, uninstall.sh, Panel.qml, and the polkit rule agree
   assert.match(rules, new RegExp(`${escRe(escRe(full))} set `), "the polkit rule matches the installed path");
 });
 
+test("the panel integrates the charge row into upstream 4.6's focusRow model and stats", () => {
+  const panel = fs.readFileSync(`${__dirname}/../Panel.qml`, "utf8");
+
+  // Upstream 4.6's focus cursor and battery service are present, with the
+  // fork's charge row wired into the pure focus walk instead of the old
+  // cursorRow model.
+  assert.match(panel, /property string focusRow: "profile"/, "keeps upstream's focusRow state");
+  assert.match(panel, /root\.focusRow === "profile"/, "profile buttons follow upstream's focusRow");
+  assert.match(panel, /root\.focusRow === "charge"/, "the charge row takes focus");
+  assert.match(panel, /Utils\.moveFocus\(focusRow, profileIndex, dx, dy/, "moves through the shared helper");
+  assert.doesNotMatch(panel, /\bcursorRow\b|\bmoveRowFocus\b/, "the old cursorRow model is gone");
+  assert.match(panel, /blocked: chargeTypesDropdown\.popupOpen/, "the popup suspends the panel key catcher");
+
+  // Upstream 4.6's stats grid, charge-limit logic, and battery service stay in
+  // place; the charge-ceiling readout replaces only the threshold value.
+  assert.match(panel, /readonly property var batteryService:/, "uses the first-party battery service");
+  assert.match(panel, /Commons\.I18n\.t\("power\.batterySize"\)/, "keeps upstream's battery size row");
+  assert.match(panel, /Commons\.I18n\.t\("power\.batteryHealth"\)/, "uses upstream's battery health row");
+  assert.match(panel, /root\.chargeRateFresh, root\.activeChargeLimit/, "uses upstream's threshold signature");
+  assert.match(panel, /Utils\.ceilingText\(root\.batteryInfo\.threshold, root\.chargeTypesActiveType\)/, "keeps the charge ceiling replacement");
+  assert.doesNotMatch(panel, /batteryHealthText|healthProc|updateHealth|healthText/, "the fork health probe is gone");
+});
+
 // The rules file runs in polkitd's Duktape engine, whose regex dialect is not
 // the one Node (V8) implements: Duktape parses `\|` as a *literal* pipe, so an
 // "escaped" alternation matches a string no battery will ever report and the
