@@ -1,5 +1,4 @@
-// The panel's shared logic: charge-type state, and the battery-health
-// rendering.
+// The panel's shared logic: charge-type state and the row-focus walk.
 //
 // A charge type is the battery's active charging behaviour, one name from the
 // power-supply class `charge_types` attribute - a root-owned sysfs file the
@@ -121,61 +120,47 @@ function normalizeChargeType(value) {
   return text
 }
 
-// Which row the panel's cursor lands on for a vertical move. `row` is the
-// cursor's current row in display order, or -1 while unarmed; `availableRows`
-// says, per row in the same order, which rows the walk may enter, and keeps an
-// unusable row out of it. Moving past either end clamps onto the last available
-// row in that direction, because wrapping would land on the wrong control.
-// An unarmed cursor arms on the first available row in the move direction.
-
-// The first available row at, or in `step`'s direction from, `from` - or -1
-// when the walk runs off the end of the row list without finding one. The
-// one shape behind every walk moveRowFocus performs: arm, step, and clamp all
-// differ only in where they start and which way they go.
-function firstAvailable(rows, from, step) {
-  var i = Number(from)
-  var last = rows.length - 1
-  for (; step > 0 ? i <= last : i >= 0; i += step) {
-    if (rows[i] === true) return i
-  }
-  return -1
+// The panel's cursor walk over the rows in display order. `rows` is the list
+// of available row names the panel shows, in display order: "limit", "topup",
+// "profile", "charge". An empty or unknown focusRow means the cursor is
+// unarmed. Vertical moves walk the available rows without wrapping; horizontal
+// moves only change the profile index (while on the profile row, or arming onto
+// it), also clamped without wrapping. From unarmed the first move selects the
+// first available row in its direction: down the first row, up the last, and
+// left/right the profile row when it is available.
+function clampFocusIndex(index, length) {
+  if (length <= 0) return 0
+  var n = Number(index)
+  if (n !== n) return 0
+  return Math.max(0, Math.min(length - 1, n))
 }
 
-function moveRowFocus(row, delta, availableRows) {
-  var rows = Array.isArray(availableRows) ? availableRows : []
-  var current = Number(row)
-  if (current !== current) current = -1
+function moveFocus(focusRow, profileIndex, dx, dy, rows, profileCount) {
+  var list = Array.isArray(rows) ? rows : []
+  var pIdx = clampFocusIndex(profileIndex, profileCount)
+  var current = list.indexOf(String(focusRow === null || focusRow === undefined ? "" : focusRow))
 
-  // Unarmed: down lands on the first available row, up on the last; with
-  // none available the cursor has nowhere to arm, so it stays at -1.
   if (current < 0) {
-    if (delta > 0) return firstAvailable(rows, 0, 1)
-    if (delta < 0) return firstAvailable(rows, rows.length - 1, -1)
-    return -1
+    if (dy > 0 && list.length > 0) return { focusRow: list[0], profileIndex: pIdx }
+    if (dy < 0 && list.length > 0) return { focusRow: list[list.length - 1], profileIndex: pIdx }
+    if (dx !== 0 && list.length > 0) {
+      if (list.indexOf("profile") >= 0) {
+        return { focusRow: "profile", profileIndex: clampFocusIndex(pIdx + dx, profileCount) }
+      }
+      return { focusRow: list[0], profileIndex: pIdx }
+    }
+    return { focusRow: "", profileIndex: pIdx }
   }
 
-  // Armed: walk in the move direction to the next available row.
-  if (delta > 0) {
-    var next = firstAvailable(rows, current + 1, 1)
-    if (next !== -1) return next
-  } else if (delta < 0) {
-    var prev = firstAvailable(rows, current - 1, -1)
-    if (prev !== -1) return prev
-  } else {
-    return current
+  if (dy !== 0) {
+    var next = Math.max(0, Math.min(list.length - 1, current + (dy > 0 ? 1 : -1)))
+    return { focusRow: list[next], profileIndex: pIdx }
   }
 
-  // Nothing in that direction: clamp onto the end available row, staying put
-  // when the walk has nowhere left to go.
-  if (delta > 0) {
-    var end = firstAvailable(rows, rows.length - 1, -1)
-    if (end !== -1) return end
-  } else {
-    var start = firstAvailable(rows, 0, 1)
-    if (start !== -1) return start
+  if (dx !== 0 && list[current] === "profile") {
+    pIdx = clampFocusIndex(pIdx + dx, profileCount)
   }
-
-  return current
+  return { focusRow: list[current], profileIndex: pIdx }
 }
 
 // Whether the charge row should claim the cursor when hovered. Only a row
@@ -183,26 +168,6 @@ function moveRowFocus(row, delta, availableRows) {
 // unusable row would strand it there with nothing for Return to do.
 function hoverClaimsFocus(available) {
   return available === true
-}
-
-// The text for the Battery health row, from ordered `energy_full` /
-// `energy_full_design` pairs, one battery per line. Only the ratio is used, so
-// units never matter. Skip batteries with unreadable or invalid values and use
-// the first measurable pair. If none is measurable, show the dash, matching
-// the "Charge cycles" fallback: the row says "not measurable", not "0%".
-function healthText(raw) {
-  var candidates = String(raw || "").split(/\r?\n/)
-  for (var i = 0; i < candidates.length; i++) {
-    var tokens = candidates[i].split(/\s+/).filter(function (t) { return t })
-    if (tokens.length !== 2) continue
-
-    var full = Number(tokens[0])
-    var design = Number(tokens[1])
-    if (!isFinite(full) || !isFinite(design)) continue
-    if (full < 0 || design <= 0) continue
-    return (full / design * 100).toFixed(1) + "%"
-  }
-  return "—"
 }
 
 // The "Charge limit" row's value. A real upstream threshold wins: the user
@@ -223,9 +188,8 @@ if (typeof module !== "undefined") {
     isAcceptedValue: isAcceptedValue,
     normalizeChargeType: normalizeChargeType,
     shouldNotify: shouldNotify,
-    moveRowFocus: moveRowFocus,
+    moveFocus: moveFocus,
     hoverClaimsFocus: hoverClaimsFocus,
-    healthText: healthText,
     ceilingText: ceilingText,
   };
 }
