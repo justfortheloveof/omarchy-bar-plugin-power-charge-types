@@ -1,6 +1,6 @@
 # Power - with Charge Types
 
-Adds a charge-type selector and battery-health readout to Omarchy's Quattro power bar.
+Adds a charge-type selector and keeps the charge-ceiling readout in Omarchy's Quattro power panel.
 
 **Only tested on a Lenovo ThinkBook 13x G2 IAP.**
 
@@ -8,18 +8,19 @@ The kernel exposes the power supply's `charge_types` attribute on batteries sinc
 
 ![preview](preview.png)
 
-We use a drop-down instead of buttons because different hardware may support fewer or more charge profiles/types. The plugin reads the `charge_types` list and shows the active type, so it works with any battery that exposes `charge_types` and `energy_full_design`.
+We use a drop-down instead of buttons because different hardware may support fewer or more charge profiles/types. The plugin reads the `charge_types` list and shows the active type, so it works with any battery that exposes `charge_types`.
 
 ## What it does
 
 - Replaces Omarchy's stock Power panel; removing this plugin restores it.
-- Shows the active charge type and offers a drop-down of the battery's supported types. Failed writes trigger a notification.
-- Shows battery health (remaining vs. design capacity, from `energy_full` / `energy_full_design`) in place of the stock battery-size row.
+- Keeps Omarchy's stock power-panel sections, including battery size and health, battery history, Battery saver charge limit controls, and power profiles.
+- Adds the CHARGE PROFILE section: shows the active charge type and offers a drop-down of the battery's supported types. Failed writes trigger a notification.
+- Retains the charge-ceiling readout in the stats row, including the typical ceiling for `Long_Life`.
 - Uses polkit for elevated operations; the default is to require authentication for each change, but an optional rule can allow passwordless changes.
 
 ## Install
 
-Requires **Omarchy 4.5.0 or newer**. The panel uses shell APIs that earlier releases do not have, so on an older Omarchy it will not work.
+Requires **Omarchy 4.6.0 or newer**. The panel uses shell APIs that earlier releases do not have, so on an older Omarchy it will not work.
 
 The `charge_types` attribute requires **kernel ≥ 6.14**. On older kernels, the selector explains that the battery has no charge-type control and remains disabled.
 

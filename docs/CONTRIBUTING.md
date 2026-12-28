@@ -6,7 +6,7 @@
 | --- | --- |
 | `Panel.qml` | Upstream power panel plus marked fork additions |
 | `Model.js` | Upstream file; keep byte-identical |
-| `Utils.js` | Charge-type state and battery-health rendering |
+| `Utils.js` | Charge-type state, charge-ceiling text, and the row-focus walk |
 | `manifest.json` | Plugin metadata and `clonedFrom: omarchy.power` |
 | `bin/charge-types` | Privileged helper |
 | `install.sh`, `uninstall.sh` | Install/remove helper; uninstall offers to remove the polkit rule |
@@ -30,7 +30,7 @@ Treat `Panel.qml` as upstream-owned: add code in marked insertions, not by chang
 - Add `// charge-types` to every edited upstream line.
 - Add new functions, processes, and sections rather than reformatting, reordering, or tidying upstream code; overlapping edits conflict on every sync.
 
-The only intentional upstream-line edits are keyboard-cursor hooks (`onMoveRequested`, `onActivateRequested`, the key catcher's `blocked`, and the profile button's `hasCursor` / `onHovered`), `refresh()`'s closing brace for the fenced probe hook, the battery `InfoPair` replaced by the health row, and the charge-limit `value` replaced by `Utils.ceilingText`. Any new changed line also needs a tail marker. The coverage check rejects unmarked changes.
+The intentional upstream-line edits are the keyboard-cursor hooks (`moveCursor`'s walk, `activateCursor`'s profile guard, `onMoveRequested`, `onActivateRequested`, the key catcher's `blocked`, and the profile button's `hasCursor` / `onHovered`), the `focusRow` resets when opening the panel and when the battery drops charge-limit support, the fenced probe hook in `refresh()`, and the stats-row charge-limit `value` replaced by `Utils.ceilingText`. The fork no longer adds its own battery-health row or probe; upstream 4.6's Battery health row is kept as-is. Any new changed line also needs a tail marker. The coverage check rejects unmarked changes.
 
 `Model.js` must stay byte-identical; upstream tests it in `test/shell.d/power-test.sh`. `manifest.json` cannot carry comment markers, so review its metadata delta in the diff. `Utils.js` is new and wholly fork-owned.
 
@@ -69,7 +69,7 @@ Files identical to the pinned base (normally `Model.js`) do not appear. The sync
 
 ### Track the installed release
 
-Sync against the Omarchy **release branch installed on your machine**, not the `quattro` development branch. Releases form a fast-forward chain, usually; `quattro` can introduce APIs not present in any released shell. Update Omarchy first, then run `tools/sync-upstream`. Upstream has not always kept the release line a fast-forward chain: see [Pin exception](#pin-exception-v450) below.
+Sync against the Omarchy **release branch installed on your machine**, not the `quattro` development branch. Releases form a fast-forward chain, usually; `quattro` can introduce APIs not present in any released shell. Update Omarchy first, then run `tools/sync-upstream`. Upstream has not always kept the release line a fast-forward chain: see [Pin exception (v4.5.0)](#pin-exception-v450) and [Pin exception (v4.6.3)](#pin-exception-v463) below.
 
 A cloned panel depends on shell-provided types and singleton members. Newer panel code can silently fail to load on an older shell:
 
@@ -80,10 +80,18 @@ A cloned panel depends on shell-provided types and singleton members. Newer pane
 | `201de1c0` | `BarIconButton.labelText` | `labelText` is not a property; the percentage label is not drawn |
 | `4c1b4cb3` | `KeyboardPanel`'s `content:` and `loadedContent` | Unknown to the older `KeyboardPanel`; the panel body is not set up as written, and code that reaches into it fails |
 | `84cfb939` | `Commons.I18n` (`t`, `formatNumber`) | `Commons.I18n` is undefined; labels and readings fail to evaluate |
+| `8807715c` | `bar.shell.firstPartyServiceFor("omarchy.battery")` | Without the battery service the guarded lookup returns `null`; power-profile sync and the history chart lose their reactive source |
+| `f7bdd837` | `ToggleSwitch`, `Style.selectedStateColor`, `Style.easeOut` in the power panel | Missing `qs.Ui` type or `Style` members fails panel load or stops the controls rendering |
+| `f7bdd837` | `omarchy-battery-status --shell` threshold, health, and sleep fields (`limit_supported`, `limit_mode`, `limit_state`, `health`, `sleep_duration`, `sleep_drain_pct`, `sleep_drain_pct_hr`, `sleep_drain_w`, `sleep_mode`, `sleep_s0ix`) | Older shells emit no fields; the charge-limit section stays hidden, Battery health is omitted, and sleep rows disappear |
+| `f3efe080` | `PanelToolTip` and the `omarchy.battery` usage-history fields | Older shells lack tooltip and history data; the chart stays empty and the sleep tooltip is unavailable |
 
 ### Pin exception (v4.5.0)
 
 `tools/sync-upstream` refuses to merge when the pinned base is not an ancestor of the release branch. Upstream rebased the v4.x release line between v4.0.6 and v4.5.0, so the v4.0.6 tag is not an ancestor of `v4-5-0`, and no commit on `v4-5-0` has the base's `Panel.qml`. The v4.5.0 merge was therefore run by hand: a three-way merge against the v4.0.6 files, with `sha` set to the `v4-5-0` tip by hand. The lock's header says only the tool changes `sha`; this is the one exception. It is safe because the merged file already contains the full delta, so no version is skipped. The sync commit's message has the details.
+
+### Pin exception (v4.6.3)
+
+`v4-5-0` is not an ancestor of `v4-6-3` (merge-base `958254e`), so `tools/sync-upstream` refuses the merge. The v4.6.3 merge was therefore run by hand: a three-way merge against the `v4-5-0` files, with `sha` set by hand to the `v4-6-3` tip (`470ba00c2fc246eaa5903863d9a81c48225687e1`) and `branch` set to `v4-6-3`. The lock's header notes this exception, and `tools/sync-upstream` is unchanged. As with the v4.5.0 exception, it is safe because the merged file already contains the full delta, so no version is skipped; the sync commit's message has the details.
 
 The tool also cannot re-pin when a fork change and an upstream change touch the same line: each re-run reports the same conflict again, because the resolved file still differs from both the base and upstream there. Expect to set `sha` by hand after resolving that kind of conflict, and say so in the commit.
 
@@ -115,20 +123,20 @@ node --test tests/utils.test.cjs
 node --test tests/charge-types.test.cjs
 ```
 
-Tests need no root, battery, or `/sys` access. The helper's privileged path uses `unshare -r` and a temporary sysfs tree, leaving the host untouched. The first suite covers shared logic, state mapping, `pkexec` gating, and battery-health rendering; the second covers helper arguments, exit codes, writes, and the shared helper path. The kernel-rejected-write case cannot be exercised with a plain file, so its test checks the validation rather than simulating a rejection.
+Tests need no root, battery, or `/sys` access. The helper's privileged path uses `unshare -r` and a temporary sysfs tree, leaving the host untouched. The first suite covers shared logic, charge-type state mapping, the `focusRow` walk, `ceilingText`, notifications, and `pkexec` gating; the second covers helper arguments, exit codes, writes, the shared helper path, and source-text checks for the merged panel. The kernel-rejected-write case cannot be exercised with a plain file, so its test checks the validation rather than simulating a rejection.
 
 ## Keyboard navigation
 
-The panel extends upstream's `cursorActive` / `profileIndex` navigation with `cursorRow: -1 | 0 | 1` for the profile and charge rows (`-1` means unarmed).
+The panel uses upstream 4.6's `cursorActive` / `focusRow` / `profileIndex` navigation. `focusRow` is one of `""` (unarmed), `"limit"`, `"topup"`, `"profile"`, or `"charge"`. The available rows are collected in display order in `moveCursor`: `limit` when `chargeLimitSupported`, `topup` when `showTopUpButton`, `profile` when profiles exist, and `charge` when `chargeTypesReady`.
 
-- `h`/`l` and left/right move between profiles.
-- `j`/`k` and up/down move between rows via `Utils.moveRowFocus`; movement is clamped, does not wrap, and lights one row. From unarmed, the first move selects the first available row in that direction.
-- Return/Space activates the selected profile or opens the charge dropdown. Hover moves the cursor to the hovered row; the charge row takes focus only when ready.
-- While the popup is open, the panel key catcher is blocked so the popup receives `j`/`k`, Return, and Esc. On close, focus returns to the charge row.
-- Unlike upstream, `j`/`k` move between rows and `h`/`l` move between profiles. An unavailable charge row is skipped, so keyboard users cannot focus the install-needed caption.
-- Reopening the panel resets the cursor to unarmed. Within a session it stays on the last row, including after hover ends, matching upstream's `cursorActive` behavior.
+- `h`/`l` and left/right change the profile index while on the profile row (or arm onto the profile row from unarmed); they never leave the profile row.
+- `j`/`k` and up/down walk the available rows via `Utils.moveFocus(focusRow, profileIndex, dx, dy, rows, profileCount)`; movement is clamped, does not wrap, and lights one row. From unarmed, the first move selects the first available row in that direction (down the first row, up the last, left/right the profile row when available).
+- Return/Space activates the focused row: `limit` toggles the charge limit, `topup` toggles one-time top-up, `profile` sets the selected profile, and `charge` opens the dropdown through `panel.loadedContent.chargeDropdown.open()`. Hover claims focus only on available rows.
+- While the popup is open, the panel key catcher is blocked so the popup receives `j`/`k`, Return, and Esc. On close, focus returns to the charge row when it is ready, or the cursor is left unarmed.
+- An unavailable charge row is skipped, so keyboard users cannot focus the install-needed caption.
+- Reopening the panel resets the cursor to unarmed (`focusRow = ""`). Within a session it stays on the last row, including after hover ends, matching upstream's `cursorActive` behavior.
 
-The shared `Dropdown` forces a bold label; making it regular would require replacing it and losing its tab-focus and popup handling. The cursor hooks are the only feature edits to upstream-owned keyboard code; preserve upstream's `selectProfileByDelta`, `activateSelectedProfile`, and `setProfile` behavior. See [Keeping `Panel.qml` mergeable](#keeping-panelqml-mergeable) before changing those lines.
+The shared `Dropdown` forces a bold label; making it regular would require replacing it and losing its tab-focus and popup handling. The cursor hooks are the only feature edits to upstream-owned keyboard code; preserve upstream's `moveCursor`, `activateCursor`, and `setProfile` behavior outside the fork markers. See [Keeping `Panel.qml` mergeable](#keeping-panelqml-mergeable) before changing those lines.
 
 ## Security
 
