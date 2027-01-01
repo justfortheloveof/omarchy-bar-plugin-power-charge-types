@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const ctx = vm.createContext({});
 vm.runInContext(fs.readFileSync(`${__dirname}/../Utils.js`, "utf8"), ctx);
-const { parseChargeTypes, isAcceptedValue, describe, shouldNotify, moveFocus, hoverClaimsFocus, ceilingText } = ctx;
+const { parseChargeTypes, isAcceptedValue, describe, shouldNotify, moveFocus, hoverClaimsFocus, ceilingText, parseUsage } = ctx;
 const asFocus = (r) => ({ focusRow: r.focusRow, profileIndex: r.profileIndex });
 
 // Exactly what bin/charge-types prints for `list`, and the word
@@ -311,4 +311,21 @@ test("ceilingText is a dash for every other charge type", () => {
   assert.equal(ceilingText("", "Standard"), "-");
   assert.equal(ceilingText(undefined, null), "-");
   assert.equal(ceilingText("", ""), "-");
+});
+
+// parseUsage: the battery service's usage.json, read as a fallback by the
+// panel because third-party plugins get null from firstPartyServiceFor.
+test("parseUsage reads the battery service's hourly tallies", () => {
+  const raw = JSON.stringify({
+    "1798819200": { screen: 1927, plugged: 0, used: 12, level: 83 },
+    "1798815600": { screen: 941, plugged: 0, used: 5, level: 95 },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(parseUsage(raw))), JSON.parse(raw));
+});
+
+test("parseUsage treats missing, malformed, or non-object input as no history", () => {
+  for (const raw of [undefined, null, "", "   ", "{", "not json", "[]", "null", "42", '"x"']) {
+    assert.deepEqual(JSON.parse(JSON.stringify(parseUsage(raw))), {}, JSON.stringify(raw));
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(parseUsage("{}"))), {});
 });

@@ -6,7 +6,7 @@
 | --- | --- |
 | `Panel.qml` | Upstream power panel plus marked fork additions |
 | `Model.js` | Upstream file; keep byte-identical |
-| `Utils.js` | Charge-type state, charge-ceiling text, and the row-focus walk |
+| `Utils.js` | Charge-type state, charge-ceiling text, battery-usage parsing, and the row-focus walk |
 | `manifest.json` | Plugin metadata and `clonedFrom: omarchy.power` |
 | `bin/charge-types` | Privileged helper |
 | `install.sh`, `uninstall.sh` | Install/remove helper; uninstall offers to remove the polkit rule |
@@ -30,7 +30,9 @@ Treat `Panel.qml` as upstream-owned: add code in marked insertions, not by chang
 - Add `// charge-types` to every edited upstream line.
 - Add new functions, processes, and sections rather than reformatting, reordering, or tidying upstream code; overlapping edits conflict on every sync.
 
-The intentional upstream-line edits are the keyboard-cursor hooks (`moveCursor`'s walk, `activateCursor`'s profile guard, `onMoveRequested`, `onActivateRequested`, the key catcher's `blocked`, and the profile button's `hasCursor` / `onHovered`), the `focusRow` resets when opening the panel and when the battery drops charge-limit support, the fenced probe hook in `refresh()`, and the stats-row charge-limit `value` replaced by `Utils.ceilingText`. The fork no longer adds its own battery-health row or probe; upstream 4.6's Battery health row is kept as-is. Any new changed line also needs a tail marker. The coverage check rejects unmarked changes.
+The intentional upstream-line edits are the keyboard-cursor hooks (`moveCursor`'s walk, `activateCursor`'s profile guard, `onMoveRequested`, `onActivateRequested`, the key catcher's `blocked`, and the profile button's `hasCursor` / `onHovered`), the `focusRow` resets when opening the panel and when the battery drops charge-limit support, the fenced probe hook in `refresh()`, the stats-row charge-limit `value` replaced by `Utils.ceilingText`, and the history `usage` source routed through the fork's `batteryUsageHours()` fallback. The fork no longer adds its own battery-health row or probe; upstream 4.6's Battery health row is kept as-is. Any new changed line also needs a tail marker. The coverage check rejects unmarked changes.
+
+Third-party plugins receive the scoped `PluginShellApi` facade, whose `firstPartyServiceFor()` allowlist omits `omarchy.battery`; the upstream `batteryService` is therefore `null` here. The fork's `batteryUsageHours()` reads `$XDG_STATE_HOME/omarchy/battery/usage.json` (default `~/.local/state`) through a `WatchedFile` and parses it with `Utils.parseUsage()` as the history fallback, still preferring `batteryService.usage` if a shell exposes it. The battery service continues to write that file itself.
 
 `Model.js` must stay byte-identical; upstream tests it in `test/shell.d/power-test.sh`. `manifest.json` cannot carry comment markers, so review its metadata delta in the diff. `Utils.js` is new and wholly fork-owned.
 
@@ -123,7 +125,7 @@ node --test tests/utils.test.cjs
 node --test tests/charge-types.test.cjs
 ```
 
-Tests need no root, battery, or `/sys` access. The helper's privileged path uses `unshare -r` and a temporary sysfs tree, leaving the host untouched. The first suite covers shared logic, charge-type state mapping, the `focusRow` walk, `ceilingText`, notifications, and `pkexec` gating; the second covers helper arguments, exit codes, writes, the shared helper path, and source-text checks for the merged panel. The kernel-rejected-write case cannot be exercised with a plain file, so its test checks the validation rather than simulating a rejection.
+Tests need no root, battery, or `/sys` access. The helper's privileged path uses `unshare -r` and a temporary sysfs tree, leaving the host untouched. The first suite covers shared logic, charge-type state mapping, the `focusRow` walk, `ceilingText`, battery-usage parsing, notifications, and `pkexec` gating; the second covers helper arguments, exit codes, writes, the shared helper path, and source-text checks for the merged panel. The kernel-rejected-write case cannot be exercised with a plain file, so its test checks the validation rather than simulating a rejection.
 
 ## Keyboard navigation
 

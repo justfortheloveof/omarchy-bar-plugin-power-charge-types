@@ -454,6 +454,14 @@ test("the panel integrates the charge row into upstream 4.6's focusRow model and
   assert.doesNotMatch(panel, /\bcursorRow\b|\bmoveRowFocus\b/, "the old cursorRow model is gone");
   assert.match(panel, /blocked: chargeTypesDropdown\.popupOpen/, "the popup suspends the panel key catcher");
 
+  assert.match(panel, /Commons\.I18n\.t\("power\.batteryHistory"\)/, "keeps upstream's battery history section");
+  assert.match(panel, /readonly property string batteryUsagePath:/, "locates the battery service's usage file");
+  assert.match(panel, /return stateHome \+ "\/omarchy\/battery\/usage\.json"/, "uses Omarchy's state path");
+  assert.match(panel, /WatchedFile \{[^}]*id: batteryUsageFile/s, "watches the usage file");
+  assert.match(panel, /batteryUsageFile\.reread\(\)/, "refreshes the usage file on each refresh");
+  assert.match(panel, /Utils\.parseUsage\(batteryUsageFile\.text\)/, "parses usage.json through Utils");
+  assert.match(panel, /Model\.usageChart\(root\.batteryUsageHours\(\)/, "falls back when the plugin facade hides the battery service");
+
   // Upstream 4.6's stats grid, charge-limit logic, and battery service stay in
   // place; the charge-ceiling readout replaces only the threshold value.
   assert.match(panel, /readonly property var batteryService:/, "uses the first-party battery service");
