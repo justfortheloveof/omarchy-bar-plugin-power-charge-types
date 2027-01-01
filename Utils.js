@@ -181,6 +181,20 @@ function ceilingText(threshold, activeType) {
   return "-"
 }
 
+// The battery service's hourly usage tallies, from its usage.json file. The
+// shell's plugin facade does not expose omarchy.battery to third-party
+// plugins, so the panel reads the service's state file directly as a fallback.
+// Keep the parse forgiving: a missing, empty, or malformed file means no
+// history yet, never a crash in the power panel.
+function parseUsage(raw) {
+  try {
+    var parsed = JSON.parse(String(raw === null || raw === undefined ? "" : raw))
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
+  } catch (error) {
+    return {}
+  }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     parseChargeTypes: parseChargeTypes,
@@ -191,5 +205,6 @@ if (typeof module !== "undefined") {
     moveFocus: moveFocus,
     hoverClaimsFocus: hoverClaimsFocus,
     ceilingText: ceilingText,
+    parseUsage: parseUsage,
   };
 }

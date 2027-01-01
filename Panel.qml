@@ -70,6 +70,25 @@ Panel {
   // ---- charge-types: end ----
   readonly property var batteryService: bar && bar.shell && typeof bar.shell.firstPartyServiceFor === "function"
     ? bar.shell.firstPartyServiceFor("omarchy.battery") : null
+  // ---- charge-types: start ----
+  // Third-party plugins receive a scoped shell facade whose first-party
+  // service allowlist omits omarchy.battery, so batteryService is null here.
+  // The battery service still records its hourly tallies to usage.json; read
+  // that file as the fallback for the history chart, preferring the service
+  // when a shell does expose it.
+  readonly property string batteryUsagePath: {
+    var stateHome = Quickshell.env("XDG_STATE_HOME")
+    if (!stateHome) stateHome = Quickshell.env("HOME") + "/.local/state"
+    return stateHome + "/omarchy/battery/usage.json"
+  }
+
+  function batteryUsageHours() {
+    if (root.batteryService && root.batteryService.usage !== undefined && root.batteryService.usage !== null)
+      return root.batteryService.usage
+    batteryUsageFile.reread()
+    return Utils.parseUsage(batteryUsageFile.text)
+  }
+  // ---- charge-types: end ----
   readonly property bool showPercentage: setting("showPercentage", false) === true
   // With the percentage shown the button paints a text block wider than an
   // icon, so the open-panel mark takes the painted width instead of the
@@ -328,7 +347,7 @@ Panel {
     if (!batteryPresent) return
 
     refreshBatteryInfo()
-    usage = Model.usageChart(batteryService ? batteryService.usage : null, Math.floor(Date.now() / 1000))
+    usage = Model.usageChart(root.batteryUsageHours(), Math.floor(Date.now() / 1000)) // charge-types
     if (profiles.length === 0 && !profilesProc.running) profilesProc.running = true
     // ---- charge-types: start ----
     root.refreshChargeTypes()
@@ -461,6 +480,15 @@ Panel {
       else root.refreshBatteryInfo()
     }
   }
+
+  // ---- charge-types: start ----
+  // The battery service's usage store, read directly because third-party
+  // plugins cannot reach the first-party service through the shell facade.
+  WatchedFile {
+    id: batteryUsageFile
+    path: root.batteryUsagePath
+  }
+  // ---- charge-types: end ----
 
   Process {
     id: batteryProc

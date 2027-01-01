@@ -13,7 +13,7 @@ We use a drop-down instead of buttons because different hardware may support few
 ## What it does
 
 - Replaces Omarchy's stock Power panel; removing this plugin restores it.
-- Keeps Omarchy's stock power-panel sections, including battery size and health, battery history, Battery saver charge limit controls, and power profiles.
+- Keeps Omarchy's stock power-panel sections, including battery size and health, battery history, Battery saver charge limit controls, and power profiles. Because third-party plugins cannot reach Omarchy's first-party battery service, the panel reads the battery service's `usage.json` state file for the history chart.
 - Adds the CHARGE PROFILE section: shows the active charge type and offers a drop-down of the battery's supported types. Failed writes trigger a notification.
 - Retains the charge-ceiling readout in the stats row, including the typical ceiling for `Long_Life`.
 - Uses polkit for elevated operations; the default is to require authentication for each change, but an optional rule can allow passwordless changes.
